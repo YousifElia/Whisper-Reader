@@ -9,14 +9,24 @@
 import { browser } from 'wxt/browser';
 import { loadSettings } from '../../lib/settings';
 import {
+  loadReviewState,
+  reviewUrl,
+  setReviewOutcome,
+  shouldAsk,
+} from '../../lib/review';
+import {
   unwrap,
   wrap,
   type BackgroundCommand,
   type ReaderCommand,
   type ReaderResponse,
 } from '../../lib/messaging';
+import { passOnUserAction } from '../../lib/user-action';
 
 const app = document.getElementById('app')!;
+
+/** The one-time review request, if it is due; built once per popup open. */
+let reviewBox: HTMLElement | null = null;
 
 async function ask(command: BackgroundCommand): Promise<ReaderResponse> {
   try {
@@ -27,7 +37,12 @@ async function ask(command: BackgroundCommand): Promise<ReaderResponse> {
   }
 }
 
-const forward = (command: ReaderCommand) => ask({ type: 'forward', command });
+/** Every button here goes through this, so each click reaches the page. */
+async function forward(command: ReaderCommand): Promise<ReaderResponse> {
+  const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+  if (tab?.id !== undefined) await passOnUserAction(tab.id);
+  return ask({ type: 'forward', command });
+}
 
 function render(status: ReaderResponse): void {
   app.replaceChildren();
@@ -80,7 +95,9 @@ function render(status: ReaderResponse): void {
     ? 'Select any text on the page and it will be read aloud from there.'
     : state.voiceName
       ? `${state.voiceName} - ${state.effectiveRate.toFixed(1)}x`
-      : 'Loading voices...';
+      : status.voices.length > 0
+        ? 'Choose a voice in the player to start.'
+        : 'Loading voices...';
 
   const hint = document.createElement('p');
   hint.className = 'note';
@@ -88,6 +105,7 @@ function render(status: ReaderResponse): void {
     'The full player, with drag-to-resize and compact mode, opens on the page itself.';
 
   app.append(primary, row, meta, hint, setupLink());
+  if (reviewBox) app.appendChild(reviewBox);
 }
 
 /** Setup is not a one-shot: voices come and go as the user installs them, and
@@ -103,6 +121,41 @@ function setupLink(): HTMLElement {
   return link;
 }
 
+/**
+ * One quiet line, after real use, asking for a store review. Either answer
+ * ends it for good; see lib/review.ts for when it appears.
+ */
+async function buildReviewBox(): Promise<HTMLElement | null> {
+  const url = reviewUrl(navigator.userAgent, import.meta.env.BROWSER);
+  if (!url || !shouldAsk(await loadReviewState())) return null;
+
+  const box = document.createElement('div');
+  box.className = 'review';
+  const text = document.createElement('p');
+  text.textContent = 'Enjoying Whisper Reader? A quick review helps other people find it.';
+  const actions = document.createElement('div');
+  actions.className = 'review-actions';
+  const rate = document.createElement('button');
+  rate.className = 'review-go';
+  rate.textContent = 'Leave a review';
+  rate.addEventListener('click', () => {
+    void setReviewOutcome('reviewed');
+    void browser.tabs.create({ url });
+    window.close();
+  });
+  const decline = document.createElement('button');
+  decline.className = 'link';
+  decline.textContent = 'No thanks';
+  decline.addEventListener('click', () => {
+    void setReviewOutcome('dismissed');
+    box.remove();
+    reviewBox = null;
+  });
+  actions.append(rate, decline);
+  box.append(text, actions);
+  return box;
+}
+
 void (async () => {
   // Apply the stored appearance before the first paint so the popup does not
   // flash the wrong theme on open. 'system' leaves the attribute off, which
@@ -116,5 +169,10 @@ void (async () => {
     // Defaults are fine; never block the popup on a preference read.
   }
 
+  try {
+    reviewBox = await buildReviewBox();
+  } catch {
+    reviewBox = null;
+  }
   render(await ask({ type: 'ensureReader' }));
 })();

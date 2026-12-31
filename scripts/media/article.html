@@ -58,6 +58,10 @@
      leaving room for the player beside it instead of on top of the text. */
   html.layout-left .masthead { margin: 0; max-width: none; padding-left: 52px; padding-right: 52px; }
   html.layout-left article { margin: 0 0 0 12px; }
+  /* ?layout=narrow: a phone-width column, for close-ups where whole lines
+     must fit a small crop rather than run off its edge. */
+  html.layout-narrow .masthead { display: none; }
+  html.layout-narrow article { max-width: 276px; margin: 0; padding: 16px 18px 70vh; }
 </style>
 <script>
   // Media options, applied before first paint so a capture never sees a flash.
@@ -66,6 +70,7 @@
     var root = document.documentElement;
     if (q.has('dark')) root.classList.add('dark');
     if (q.get('layout') === 'left') root.classList.add('layout-left');
+    if (q.get('layout') === 'narrow') root.classList.add('layout-narrow');
   })();
 </script>
 </head>

@@ -12,9 +12,10 @@
  * instead of a slider that mostly does nothing. See lib/player/rate.ts.
  */
 
-import { webSpeechEngine } from '../../lib/engines/webspeech';
+import { onVoicesChanged, webSpeechEngine } from '../../lib/engines/webspeech';
 import { probeRateQuantization } from '../../lib/engines/rate-probe';
 import { voiceAdvice } from '../../lib/engines/voice-advice';
+import { baseTag, defaultVoice, onlineNotice } from '../../lib/engines/voice-choice';
 import type { SpeakHandle, Voice } from '../../lib/engines/types';
 import { formatRate, ladderFor, ladderIndex } from '../../lib/player/rate';
 import { matchPreset } from '../../lib/player/presets';
@@ -48,6 +49,8 @@ let settings: Settings = { ...DEFAULT_SETTINGS };
 let voices: readonly Voice[] = [];
 let quantized = false;
 let sample: SpeakHandle | null = null;
+/** True once the user has chosen an accent, rather than been shown one. */
+let accentPicked = false;
 
 const draft: Draft = {
   step: 1,
@@ -102,8 +105,8 @@ interface LanguageGroup {
   best: number;
 }
 
-function baseTag(tag: string): string {
-  return tag.toLowerCase().split('-')[0] ?? 'en';
+function onlineOnly(group: LanguageGroup): boolean {
+  return !group.voices.some((v) => v.localService);
 }
 
 function groupByLanguage(all: readonly Voice[]): LanguageGroup[] {
@@ -120,7 +123,8 @@ function groupByLanguage(all: readonly Voice[]): LanguageGroup[] {
   }
 
   // The language the browser is already in first, then anything sharing its
-  // base language, then whichever has the best voice behind it.
+  // base language. Within those, accents this computer can speak by itself,
+  // then whichever has the best voice behind it.
   const preferred = navigator.language.toLowerCase();
   const base = baseTag(preferred);
   const rank = (group: LanguageGroup): number => {
@@ -130,14 +134,30 @@ function groupByLanguage(all: readonly Voice[]): LanguageGroup[] {
   };
 
   return [...groups.values()].sort(
-    (a, b) => rank(a) - rank(b) || b.best - a.best || a.label.localeCompare(b.label),
+    (a, b) =>
+      rank(a) - rank(b) ||
+      Number(onlineOnly(a)) - Number(onlineOnly(b)) ||
+      b.best - a.best ||
+      a.label.localeCompare(b.label),
   );
 }
 
+/** The voices for an accent: this computer's own first, calmest first. */
 function voicesFor(tag: string): Voice[] {
   return voices
     .filter((v) => v.lang === tag)
-    .sort((a, b) => b.calmScore - a.calmScore || a.name.localeCompare(b.name));
+    .sort(
+      (a, b) =>
+        Number(b.localService) - Number(a.localService) ||
+        b.calmScore - a.calmScore ||
+        a.name.localeCompare(b.name),
+    );
+}
+
+/** What to preselect for an accent. Never an online voice: when an accent has
+ *  nothing else, nothing is selected and the user picks one knowingly. */
+function suggestedFor(tag: string): string | null {
+  return voicesFor(tag).find((v) => v.localService)?.id ?? null;
 }
 
 function currentVoice(): Voice | null {
@@ -200,10 +220,12 @@ function footer(
   primaryLabel: string,
   onPrimary: () => void,
   onBack?: () => void,
+  disabled = false,
 ): HTMLElement {
   const row = el('div', 'actions');
   const primary = el('button', 'primary', primaryLabel);
   primary.type = 'button';
+  primary.disabled = disabled;
   primary.addEventListener('click', onPrimary);
   row.append(primary, el('div', 'spacer'));
   if (onBack) {
@@ -248,7 +270,7 @@ function renderNoVoices(): void {
 function renderLanguage(): void {
   stepHost.append(
     el('h2', undefined, 'Which accent should read to you?'),
-    el('p', 'sub', 'Taken from the voices installed on this computer.'),
+    el('p', 'sub', 'These are the voices your browser can use.'),
   );
 
   const list = el('div', 'choices');
@@ -258,13 +280,15 @@ function renderLanguage(): void {
     list.appendChild(
       choice(
         group.label,
-        count === 1 ? '1 voice' : count + ' voices',
+        (count === 1 ? '1 voice' : count + ' voices') +
+          (onlineOnly(group) ? ', online only' : ''),
         group.tag === draft.lang,
         () => {
+          accentPicked = true;
           draft.lang = group.tag;
-          // The old voice belongs to the old accent, so re-pick the calmest in
-          // the new one rather than leaving a mismatched selection behind.
-          draft.voiceId = voicesFor(group.tag)[0]?.id ?? null;
+          // The old voice belongs to the old accent, so re-pick rather than
+          // leave a mismatched selection behind.
+          draft.voiceId = suggestedFor(group.tag);
           render();
         },
       ),
@@ -282,7 +306,10 @@ function renderVoice(): void {
     el(
       'p',
       'sub',
-      'Calmest first. Play a few - they differ more than the names suggest.',
+      options.some((v) => v.localService)
+        ? 'Play a few - they differ more than the names suggest.'
+        : 'This computer has no voice of its own for this accent. Pick an ' +
+            'online one to use it, or go back and choose another accent.',
     ),
   );
 
@@ -293,7 +320,8 @@ function renderVoice(): void {
     // Not 'no word highlighting': the player still highlights each word for
     // these voices, on estimated timing, and says so. The label must agree.
     if (voice.wordTimings === 'none') notes.push('word timing estimated');
-    if (!voice.localService) notes.push('needs internet');
+    const online = onlineNotice(voice);
+    if (online) notes.unshift(online);
 
     list.appendChild(
       choice(
@@ -330,6 +358,7 @@ function renderVoice(): void {
       'Continue',
       () => go(3),
       () => go(1),
+      currentVoice() === null,
     ),
   );
 }
@@ -486,6 +515,36 @@ skipButton.addEventListener('click', () => {
 
 // -------------------------------------------------------------------- start
 
+/** Start from what is already configured, so re-running setup shows the
+ *  current choices rather than resetting them. */
+function chooseStartingVoice(): void {
+  const preferred = navigator.language.toLowerCase();
+  const start =
+    voices.find((v) => v.id === settings.voiceId) ??
+    voices.find((v) => v.localService && v.lang.toLowerCase() === preferred) ??
+    defaultVoice(voices, preferred);
+  draft.lang = start?.lang ?? groupByLanguage(voices)[0]?.tag ?? '';
+  draft.voiceId = start?.id ?? null;
+}
+
+/**
+ * Voices can turn up after the page has drawn, on a slow start or because the
+ * user has just installed one. Without this, a page that opened too early
+ * would go on saying there are none.
+ */
+async function refreshVoices(): Promise<void> {
+  const latest = await webSpeechEngine.listVoices();
+  const ids = (list: readonly Voice[]) => list.map((v) => v.id).join('\n');
+  if (ids(latest) === ids(voices)) return;
+
+  voices = latest;
+  // Until the first question is answered nothing has been chosen, so the
+  // better list may change the suggestion. After that the choice stands.
+  if (draft.step === 1 && !accentPicked) chooseStartingVoice();
+  else if (!currentVoice()) draft.voiceId = suggestedFor(draft.lang);
+  if (draft.step <= 2) render();
+}
+
 void (async () => {
   settings = await loadSettings();
   draft.rate = settings.rate;
@@ -494,20 +553,9 @@ void (async () => {
   }
 
   voices = await webSpeechEngine.listVoices();
-
-  // Start from what is already configured, so re-running setup shows the
-  // current choices rather than resetting them.
-  const saved = voices.find((v) => v.id === settings.voiceId);
-  const preferred = navigator.language.toLowerCase();
-  const fallback =
-    voices.find((v) => v.lang.toLowerCase() === preferred) ??
-    voices.find((v) => baseTag(v.lang) === baseTag(preferred)) ??
-    voices[0];
-  const start = saved ?? fallback;
-  draft.lang = start?.lang ?? '';
-  draft.voiceId = start?.id ?? null;
-
+  chooseStartingVoice();
   render();
+  onVoicesChanged(() => void refreshVoices());
 
   // Measure the engine's real speeds behind the first question. Four silent
   // seconds, finished long before anyone reaches step three. The guard keeps

@@ -9,13 +9,17 @@
  * install asks for nothing.
  */
 
-import { browser } from 'wxt/browser';
 import { collectDocument, UI_MARKER } from '../lib/extract/collector';
 import { PlayerController } from '../lib/player/controller';
-import { webSpeechEngine } from '../lib/engines/webspeech';
+import { onVoicesChanged, webSpeechEngine } from '../lib/engines/webspeech';
+import { pickVoice } from '../lib/engines/voice-choice';
 import { createHighlighter } from '../lib/highlight/renderer';
 import { AutoScroller } from '../lib/highlight/autoscroll';
-import { DEFAULT_THEME, HIGH_CONTRAST_THEME } from '../lib/highlight/theme';
+import {
+  settingsForStyle,
+  styleFromSettings,
+  themeForStyle,
+} from '../lib/highlight/theme';
 import { ReaderPanel, type PanelGeometry } from '../ui/panel/panel';
 import {
   DEFAULT_SETTINGS,
@@ -29,10 +33,10 @@ import {
 } from '../lib/settings';
 import { probeRateQuantization } from '../lib/engines/rate-probe';
 import { ladderFor, stepLadder } from '../lib/player/rate';
+import { recordReadingSession, SENTENCES_FOR_SESSION } from '../lib/review';
 import type { CollectOptions } from '../lib/extract/collector';
 import {
-  unwrap,
-  wrap,
+  answerCommands,
   type ReaderCommand,
   type ReaderResponse,
 } from '../lib/messaging';
@@ -54,22 +58,6 @@ const INSTANCE_KEY = '__whisperReaderInstance';
 interface ReaderInstance {
   command(command: ReaderCommand): ReaderResponse | undefined;
   destroy(): void;
-}
-
-/** Pick the calmest voice that speaks the page's language. listVoices already
- *  sorts by our curated ranking, so the first match is the best one. */
-function pickVoice(
-  voices: readonly Voice[],
-  preferredId: string | null,
-  lang: string,
-): Voice | null {
-  if (preferredId) {
-    const saved = voices.find((v) => v.id === preferredId);
-    if (saved) return saved;
-  }
-  const base = (lang.split('-')[0] ?? 'en').toLowerCase();
-  const matching = voices.filter((v) => v.lang.toLowerCase().startsWith(base));
-  return (matching[0] ?? voices[0]) ?? null;
 }
 
 /** Never hijack a key the user is typing into -- the page's search box, a
@@ -138,11 +126,16 @@ function createReader(): ReaderInstance {
   let settings: Settings = { ...DEFAULT_SETTINGS };
   /** Set once the rate probe has answered; picks the ladder + and - walk. */
   let rateQuantized = false;
+  /** Sentences actually spoken on this page, towards one counted session
+   *  for the review prompt (lib/review.ts). */
+  let sentencesHeard = 0;
+  let sessionCounted = false;
 
-  const highlighter = createHighlighter(document, DEFAULT_THEME);
+  const highlighter = createHighlighter(document, themeForStyle('soft'));
   const scroller = new AutoScroller(window);
   let voices: readonly Voice[] = [];
   let destroyed = false;
+  let stopWatchingVoices = () => {};
 
   const player = new PlayerController(
     webSpeechEngine,
@@ -152,6 +145,15 @@ function createReader(): ReaderInstance {
       onSentenceChange: (range) => {
         scroller.follow(range);
         rememberPosition();
+        // Only sentences that were spoken, not cursor moves while idle.
+        if (
+          !sessionCounted &&
+          player.getState().status === 'speaking' &&
+          ++sentencesHeard >= SENTENCES_FOR_SESSION
+        ) {
+          sessionCounted = true;
+          void recordReadingSession();
+        }
       },
       onVoiceCapability: (voiceId, support) => {
         void recordVoiceCapability(voiceId, support);
@@ -164,6 +166,9 @@ function createReader(): ReaderInstance {
       },
     },
   );
+
+  // Until the voice list has loaded, play waits for it.
+  player.awaitVoice();
 
   const persistGeometry = (geometry: PanelGeometry) => {
     settings = { ...settings, panel: geometry };
@@ -215,6 +220,12 @@ function createReader(): ReaderInstance {
     onTheme: (choice) => {
       settings = { ...settings, theme: choice };
       void saveSettings({ theme: choice });
+    },
+    onHighlightStyle: (style) => {
+      const flags = settingsForStyle(style);
+      settings = { ...settings, ...flags };
+      highlighter.setTheme(themeForStyle(style));
+      void saveSettings(flags);
     },
     onGeometry: persistGeometry,
     onClose: () => instance.destroy(),
@@ -513,6 +524,7 @@ function createReader(): ReaderInstance {
         case 'setVoice': {
           const voice = voices.find((v) => v.id === command.voiceId) ?? null;
           player.setVoice(voice);
+          settings = { ...settings, voiceId: command.voiceId };
           void saveSettings({ voiceId: command.voiceId });
           break;
         }
@@ -532,6 +544,7 @@ function createReader(): ReaderInstance {
     destroy() {
       if (destroyed) return;
       destroyed = true;
+      stopWatchingVoices();
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('keyup', onKeyUp, true);
       window.removeEventListener('blur', onBlur);
@@ -575,24 +588,12 @@ function createReader(): ReaderInstance {
     panel.setPreset(settings.preset ?? matchPreset(settings));
     panel.setTheme(settings.theme ?? 'system');
     scroller.setEnabled(settings.autoScroll);
-    highlighter.setTheme(
-      settings.highContrast
-        ? { ...HIGH_CONTRAST_THEME, underlineOnly: settings.underlineOnly }
-        : { ...DEFAULT_THEME, underlineOnly: settings.underlineOnly },
-    );
+    const style = styleFromSettings(settings);
+    highlighter.setTheme(themeForStyle(style));
+    panel.setHighlightStyle(style);
 
-    const [available, cached] = await Promise.all([
-      webSpeechEngine.listVoices(),
-      loadVoiceCapabilities(),
-    ]);
+    voices = await listKnownVoices();
     if (destroyed) return;
-
-    // Apply what we already learned about each voice, so a returning user is
-    // told up front which voices cannot do word highlighting.
-    voices = available.map((v) => {
-      const known = cached[v.id];
-      return known ? { ...v, wordTimings: known } : v;
-    });
 
     await restorePosition();
     if (destroyed) return;
@@ -601,7 +602,41 @@ function createReader(): ReaderInstance {
     player.setVoice(chosen);
     panel.setVoices([...voices], chosen?.id ?? null);
     panel.setState(player.getState());
+    stopWatchingVoices = onVoicesChanged(() => void refreshVoices());
   })();
+
+  /** The voice list, with what we already learned about each one applied, so a
+   *  returning user is told up front which cannot do word highlighting. */
+  async function listKnownVoices(): Promise<Voice[]> {
+    const [available, cached] = await Promise.all([
+      webSpeechEngine.listVoices(),
+      loadVoiceCapabilities(),
+    ]);
+    return available.map((v) => {
+      const known = cached[v.id];
+      return known ? { ...v, wordTimings: known } : v;
+    });
+  }
+
+  /**
+   * Voices that turned up after we had already chosen one. The voice the user
+   * saved takes over even mid-sentence, since the other was only standing in
+   * for it. A mere suggestion only changes while nothing is playing.
+   */
+  async function refreshVoices(): Promise<void> {
+    const latest = await listKnownVoices();
+    if (destroyed) return;
+    voices = latest;
+
+    const { voiceId, status } = player.getState();
+    const best = pickVoice(voices, settings.voiceId, player.document?.lang ?? 'en');
+    const isSaved = best !== null && best.id === settings.voiceId;
+    if (best && best.id !== voiceId && (isSaved || status !== 'speaking')) {
+      player.setVoice(best);
+    }
+    panel.setVoices([...voices], player.getState().voiceId);
+    panel.setState(player.getState());
+  }
 
   /**
    * Find out how many real speeds this engine has, and tell the slider.
@@ -642,9 +677,5 @@ export default defineUnlistedScript(() => {
   const instance = createReader();
   global[INSTANCE_KEY] = instance;
 
-  browser.runtime.onMessage.addListener((message) => {
-    const command = unwrap<ReaderCommand>(message);
-    if (!command) return undefined;
-    return Promise.resolve(wrap(instance.command(command)));
-  });
+  answerCommands<ReaderCommand>(async (command) => instance.command(command));
 });

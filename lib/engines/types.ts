@@ -41,7 +41,8 @@ export interface Voice {
   readonly name: string;
   readonly lang: string;
   readonly engineId: EngineId;
-  /** Runs on-device. Network voices stop working offline and usually cost. */
+  /** Runs on-device. The others send the text to a company to be spoken, so
+   *  they are never chosen for the user; see voice-choice.ts. */
   readonly localService: boolean;
   /** 0-100 curated "calm" ranking; -1 when we have no opinion. */
   readonly calmScore: number;

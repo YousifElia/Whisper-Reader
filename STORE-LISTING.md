@@ -44,13 +44,15 @@ from memory — see the notes at the end.
 
 > Stores the user's own settings so they persist between sessions: reading
 > speed, pitch, volume, chosen voice, pacing preset, light/dark preference,
-> whether to highlight individual words, and the size and position of the
-> player.
+> highlight style, whether to highlight individual words, and the size and
+> position of the player.
 >
 > It also stores three small device-local facts that make the extension behave
 > correctly on this particular machine: which installed voices report word
 > positions, whether this browser's speech engine has a continuous reading
-> speed or a stepped one, and whether the first-run setup has been completed.
+> speed or a stepped one, whether the first-run setup has been completed, and
+> a count of listening sessions used to ask once, after real use, for a store
+> review (a number only; no pages or content are recorded).
 >
 > It also stores, locally on the device, the user's place in pages they have
 > read, so that returning to a long article resumes where they stopped. This is
@@ -92,14 +94,21 @@ user's device**. Whisper Reader transmits nothing — it has no server, no
 analytics, and makes no network requests of any kind. Page text is read into
 memory to produce speech and is discarded.
 
+Chrome itself offers Google's online voices alongside the ones on the computer.
+If the user picks one, Chrome (not the extension) sends the text to Google to be
+spoken. From 0.2.2 the extension never selects an online voice by itself, marks
+each one as online, and the privacy policy explains it. Before 0.2.2 an online
+voice could be the default, so do not publish this policy with an older version.
+
 See "The one judgement call" below before you submit.
 
 ### The three certifications
 
 Tick all three. All are true:
 
-- **I do not sell or transfer user data to third parties** — there is no
-  third party; no data leaves the device.
+- **I do not sell or transfer user data to third parties** — the extension
+  sends nothing to anyone. Speaking with an online voice is something the user
+  chooses and the browser carries out.
 - **I do not use or transfer user data for purposes unrelated to the single
   purpose** — page text is used only to speak it aloud.
 - **I do not use or transfer user data to determine creditworthiness or for
@@ -107,11 +116,13 @@ Tick all three. All are true:
 
 ### Privacy policy URL
 
-Required. Host `PRIVACY.md` somewhere public and paste the URL. Free options:
+Required. The listing uses the copy in the public repository:
 
-- A public GitHub repository, then use the raw or GitHub Pages URL
-- A GitHub Gist
-- Any static host
+https://github.com/YousifElia/Whisper-Reader/blob/main/PRIVACY.md
+
+Push the updated `PRIVACY.md` when releasing a version that changes what is
+stored; 0.2.0 adds the highlight style to the stored preferences, and 0.2.2
+explains online voices.
 
 ---
 
@@ -155,14 +166,29 @@ who reads it broadly. Your call.
 ## Store media
 
 All rendered from the real extension UI by `npm run media`; see
-`scripts/media/README.md`. Every image is exact-size, 24-bit RGB with no alpha
-channel, as the Chrome Web Store requires.
+`scripts/media/README.md`. Every screenshot and tile is exact-size, 24-bit RGB
+with no alpha channel; the icon keeps its transparent padding.
+
+They are drawn for how the store displays them. Google's image guidance says
+every screenshot is shown downscaled to 640×400, so nothing meant to be read is
+drawn below about 22px, one feature per screenshot. The promo tiles follow the
+tile guidance: saturated colour, the name and little else, legible at half size.
+Extensions without a small promo tile are listed after those with one.
+
+### Chrome Web Store → Store listing
+
+| Field | Value |
+|---|---|
+| Description | Paste `assets/store/description.txt` |
+| Name | Comes from the package: **Whisper Reader – Text to Speech** (from 0.2.1; people search for "text to speech") |
+| Summary | Comes from the package's manifest description (132 characters max) |
+| Category | **Accessibility** is recommended: it is where read-aloud extensions are browsed. The 0.1.0 listing used Tools |
 
 ### Chrome Web Store → Store listing → Graphic assets
 
 | Field | File |
 |---|---|
-| Store icon (128×128) | `public/icon/128.png` |
+| Store icon (128×128) | `assets/store/store-icon-128.png` (112px artwork with transparent padding, per the store's icon guidance) |
 | Screenshots (up to 5, 1280×800) | `assets/store/screenshot-1-highlight.png` |
 | | `assets/store/screenshot-2-speed.png` |
 | | `assets/store/screenshot-3-voices.png` |

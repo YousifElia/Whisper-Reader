@@ -1,11 +1,16 @@
 # Privacy Policy — Whisper Reader
 
-**Last updated: 8 October 2026**
+**Last updated: 31 December 2026** (applies to version 0.2.2 and later)
 
 ## The short version
 
-Whisper Reader does not collect, transmit, sell or share any data. It makes no
-network requests of any kind. Everything it does happens on your own device.
+Whisper Reader does not collect, sell or share any data, and it makes no
+network requests of its own. It starts with a voice that is on your computer,
+and then everything happens on your own device.
+
+There is one exception, and it is yours to make: if you choose an **online
+voice**, your browser sends the text being read to the company that provides
+that voice. See [Online voices](#online-voices).
 
 ## What the extension accesses
 
@@ -14,11 +19,24 @@ pressing its keyboard shortcut, or using its right-click menu — it reads the
 visible text of that page so it can speak it aloud and highlight along.
 
 That text is used only to produce speech, in the moment, in your browser. It is
-never sent anywhere. Speech is produced by your browser's own built-in
-`speechSynthesis` feature using the voices already installed on your computer.
+never sent to the developer. Speech is produced by your browser's own built-in
+`speechSynthesis` feature, using a voice installed on your computer unless you
+choose an online one.
 
 Whisper Reader has no access to any page until you activate it there. It requests
 no permanent access to any website.
+
+## Online voices
+
+Some browsers also offer voices that are not on your computer, such as Google's
+in Chrome and Microsoft's in Edge. Whisper Reader marks these as online wherever
+it lists them, and never selects one for you.
+
+If you choose one, your browser sends each sentence to that company as it is
+read, so the company can turn it into speech. That happens between your browser
+and the company, under the company's own privacy policy. The developer of
+Whisper Reader is not involved and receives nothing. To stop it, choose any
+voice that is not marked online.
 
 ## What is stored, and where
 
@@ -27,7 +45,8 @@ developer or to anyone else, because the extension has no server and makes no
 requests.
 
 **Your preferences** — reading speed, pitch, volume, chosen voice, pacing
-preset, light/dark choice, whether to highlight each word, and the player's
+preset, light/dark choice, highlight style, whether to highlight each word,
+and the player's
 size and position.
 
 These use your browser's built-in extension sync, so they follow your own
@@ -55,13 +74,20 @@ slider should offer. No page is involved and nothing is sent anywhere.
 **Whether setup has been completed** — a single flag, so the welcome page does
 not open again every time.
 
+**Whether to ask for a review** — a count of how many pages you have listened
+to (only the number, never which pages), and whether you have answered the
+one-time review request. After a few pages, the toolbar menu asks once whether
+you would leave a review; either answer ends it.
+
 ## What the extension does not do
 
 - No analytics, telemetry, crash reporting or usage statistics
 - No accounts, sign-in or identifiers of any kind
 - No advertising, and no data sold or shared with anyone
 - No remote code: all code is contained in the published package
-- No network connections whatsoever
+- No network connections of its own. The only web page it ever opens is the
+  Chrome Web Store's review page, and only when you click "Leave a review"
+- No choosing an online voice for you
 
 ## Permissions
 

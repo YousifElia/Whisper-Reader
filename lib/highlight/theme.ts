@@ -37,6 +37,40 @@ export const HIGH_CONTRAST_THEME: HighlightTheme = {
   underlineColor: 'rgba(0, 110, 240, 1)',
 };
 
+/**
+ * The three looks offered in the player. Soft is the default wash; high
+ * contrast is a stronger blue for low vision; underline leaves the text
+ * unpainted and draws a baseline under the word, which suits busy
+ * backgrounds and readers who find tinted text harder to read.
+ */
+export type HighlightStyle = 'soft' | 'contrast' | 'underline';
+
+export function themeForStyle(style: HighlightStyle): HighlightTheme {
+  if (style === 'contrast') return HIGH_CONTRAST_THEME;
+  if (style === 'underline') return { ...DEFAULT_THEME, underlineOnly: true };
+  return DEFAULT_THEME;
+}
+
+/** Stored as two flags since before there was a control for them. */
+export function styleFromSettings(settings: {
+  highContrast: boolean;
+  underlineOnly: boolean;
+}): HighlightStyle {
+  if (settings.underlineOnly) return 'underline';
+  if (settings.highContrast) return 'contrast';
+  return 'soft';
+}
+
+export function settingsForStyle(style: HighlightStyle): {
+  highContrast: boolean;
+  underlineOnly: boolean;
+} {
+  return {
+    highContrast: style === 'contrast',
+    underlineOnly: style === 'underline',
+  };
+}
+
 export const SENTENCE_HIGHLIGHT = 'whisper-reader-sentence';
 export const WORD_HIGHLIGHT = 'whisper-reader-word';
 

@@ -7,12 +7,14 @@
 
 import { browser } from 'wxt/browser';
 import {
+  answerCommands,
   unwrap,
   wrap,
   type BackgroundCommand,
   type ReaderCommand,
   type ReaderResponse,
 } from '../lib/messaging';
+import { passOnUserAction } from '../lib/user-action';
 
 const READER_FILE = '/reader.js';
 const WELCOME_PAGE = '/welcome.html';
@@ -57,31 +59,42 @@ async function ensureReader(tabId: number): Promise<boolean> {
   }
 }
 
+/**
+ * Clear, then create. onInstalled also fires on every update, and an item
+ * that survived the update makes create() fail with "duplicate id" -- an
+ * error that shows on chrome://extensions for no reason the user can act on.
+ */
+async function createMenus(): Promise<void> {
+  await browser.contextMenus.removeAll();
+  browser.contextMenus.create({
+    id: 'read-selection',
+    title: 'Read selection aloud',
+    contexts: ['selection'],
+  });
+  browser.contextMenus.create({
+    id: 'read-page',
+    title: 'Read this page aloud',
+    contexts: ['page'],
+  });
+}
+
 export default defineBackground(() => {
-  browser.runtime.onMessage.addListener((message, sender) => {
-    const command = unwrap<BackgroundCommand>(message);
-    if (!command) return undefined;
+  answerCommands<BackgroundCommand>(async (command, sender) => {
+    const tabId = sender.tab?.id ?? (await activeTabId());
+    if (tabId === null) return { present: false };
 
-    return (async () => {
-      const tabId = sender.tab?.id ?? (await activeTabId());
-      if (tabId === null) return wrap<ReaderResponse>({ present: false });
+    if (command.type === 'ensureReader') {
+      if (!(await ensureReader(tabId))) return { present: false };
+      return (await send(tabId, { type: 'getStatus' })) ?? { present: false };
+    }
 
-      if (command.type === 'ensureReader') {
-        const ok = await ensureReader(tabId);
-        if (!ok) return wrap<ReaderResponse>({ present: false });
-        return wrap(
-          (await send(tabId, { type: 'getStatus' })) ?? { present: false },
-        );
-      }
-
-      const reply = await send(tabId, command.command);
-      return wrap<ReaderResponse>(reply ?? { present: false });
-    })();
+    return (await send(tabId, command.command)) ?? { present: false };
   });
 
-  browser.commands.onCommand.addListener(async (name) => {
-    const tabId = await activeTabId();
+  browser.commands.onCommand.addListener(async (name, tab) => {
+    const tabId = tab?.id ?? (await activeTabId());
     if (tabId === null) return;
+    await passOnUserAction(tabId);
     if (!(await ensureReader(tabId))) return;
 
     if (name === 'toggle-play') {
@@ -99,21 +112,13 @@ export default defineBackground(() => {
       void browser.tabs.create({ url: browser.runtime.getURL(WELCOME_PAGE) });
     }
 
-    browser.contextMenus.create({
-      id: 'read-selection',
-      title: 'Read selection aloud',
-      contexts: ['selection'],
-    });
-    browser.contextMenus.create({
-      id: 'read-page',
-      title: 'Read this page aloud',
-      contexts: ['page'],
-    });
+    void createMenus();
   });
 
   browser.contextMenus.onClicked.addListener(async (info, tab) => {
     const tabId = tab?.id;
     if (tabId === undefined) return;
+    await passOnUserAction(tabId);
     if (!(await ensureReader(tabId))) return;
 
     await send(tabId, {

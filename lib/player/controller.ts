@@ -140,6 +140,8 @@ export class PlayerController {
   private status: PlayerStatus = 'idle';
   private boosted = false;
   private voice: Voice | null = null;
+  /** True until the voice list has loaded; see awaitVoice(). */
+  private awaitingVoice = false;
   private error: string | null = null;
 
   private words: readonly Span[] = [];
@@ -251,7 +253,8 @@ export class PlayerController {
     // from it would replay the sentence just heard. Remember to step forward
     // instead.
     this.generation++;
-    this.pausedBetweenSentences = this.handle === null || this.handle.done;
+    this.pausedBetweenSentences =
+      !this.awaitingVoice && (this.handle === null || this.handle.done);
     this.resumeWordIndex = this.pausedBetweenSentences ? 0 : this.wordIndex;
     this.handle?.stop();
     this.handle = null;
@@ -416,8 +419,18 @@ export class PlayerController {
     this.applyRate();
   }
 
+  /**
+   * Hold playback until setVoice() is called. Pressing play before the voice
+   * list has loaded then waits a moment for the right voice, rather than
+   * starting with whichever one the browser would pick.
+   */
+  awaitVoice(): void {
+    this.awaitingVoice = true;
+  }
+
   setVoice(voice: Voice | null): void {
     this.voice = voice;
+    this.awaitingVoice = false;
     if (this.status === 'speaking') this.speakFrom(this.wordIndex);
     else this.emit();
   }
@@ -498,6 +511,12 @@ export class PlayerController {
     const text = sentenceText.slice(this.utteranceOffset);
     if (text.trim().length === 0) {
       this.afterSentence();
+      return;
+    }
+
+    if (this.awaitingVoice) {
+      // setVoice() starts this same word as soon as there is a voice for it.
+      this.setStatus('speaking');
       return;
     }
 

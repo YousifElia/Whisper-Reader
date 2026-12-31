@@ -82,7 +82,7 @@ $('title-card').innerHTML = `${ICON.replace('<svg', '<svg width="96" height="96"
   <p class="big">Whisper Reader</p><p class="tag">Listen to any page. Follow every word.</p>`;
 $('end-card').innerHTML = `${ICON.replace('<svg', '<svg width="76" height="76"')}
   <p class="big" style="font-size:54px">Whisper Reader</p>
-  <p class="tag">Free &nbsp;·&nbsp; No account &nbsp;·&nbsp; Nothing leaves your device</p>
+  <p class="tag">Free &nbsp;·&nbsp; No account &nbsp;·&nbsp; Private by default</p>
   <p class="tag" style="font-size:18px;margin-top:22px">For Chrome and Firefox</p>`;
 const combo = (...keys) => keys.map((k, i) => (i ? '<span class="plus">+</span>' : '') + `<span class="key${i === keys.length - 1 ? ' amber' : ''}">${k}</span>`).join('');
 $('keys').innerHTML = `<h2>Shortcuts for everything</h2>
@@ -202,7 +202,10 @@ window.scene = {
     await waitFor(() => frame.contentWindow?.__stage);
     stage = frame.contentWindow.__stage;
     await stage.init({
-      geometry: { x: -1, y: -1, width: 380, height: 470, mode: 'compact' },
+      // Tall enough for every setting, Appearance included: the theme shot
+      // clicks its Dark button, which a 470px panel pushed out of view once
+      // the Highlight style row was added.
+      geometry: { x: -1, y: -1, width: 380, height: 560, mode: 'compact' },
       theme: 'light',
       rate: 0.79,
       preset: 'calm',

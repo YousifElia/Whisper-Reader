@@ -102,6 +102,9 @@ export async function probeRateQuantization(
     voice ??
     window.speechSynthesis.getVoices().find((v) => v.localService) ??
     null;
+  // Without a voice of its own the browser would use an online one. Those are
+  // continuous anyway, so there is nothing to measure and no reason to call.
+  if (!target) return null;
 
   if (!canSpeak()) return null;
   const atOne = await timeOne(1, target);

@@ -63,10 +63,11 @@ function encodePng(size, pixels) {
  * An amber disc with three rising bars: a level meter, which reads as "sound"
  * at 16px far better than a speech bubble or a mouth does.
  */
-function draw(size) {
+function draw(size, diameter = 0.94) {
   const px = Buffer.alloc(size * size * 4);
-  const c = (size - 1) / 2;
-  const radius = size * 0.47;
+  // The glyph is designed on a unit square with a 0.94-wide disc. A smaller
+  // diameter shrinks it about the centre, leaving transparent padding.
+  const k = 0.94 / diameter;
   // Supersample the disc edge and the bars, otherwise 16px looks ragged.
   const SS = 4;
 
@@ -93,14 +94,12 @@ function draw(size) {
 
       for (let sy = 0; sy < SS; sy++) {
         for (let sx = 0; sx < SS; sx++) {
-          const px1 = x + (sx + 0.5) / SS;
-          const py1 = y + (sy + 0.5) / SS;
-          const dx = px1 - c - 0.5;
-          const dy = py1 - c - 0.5;
-          if (dx * dx + dy * dy <= radius * radius) inDisc++;
+          const u = 0.5 + ((x + (sx + 0.5) / SS) / size - 0.5) * k;
+          const v = 0.5 + ((y + (sy + 0.5) / SS) / size - 0.5) * k;
+          const du = u - 0.5;
+          const dv = v - 0.5;
+          if (du * du + dv * dv <= 0.47 * 0.47) inDisc++;
 
-          const u = px1 / size;
-          const v = py1 / size;
           for (const bar of bars) {
             if (u >= bar.x && u <= bar.x + barW) {
               const half = bar.h / 2;
@@ -127,8 +126,23 @@ function draw(size) {
   return px;
 }
 
+/**
+ * The 128px icon gets transparent padding. The Web Store's image guidelines
+ * put a square icon's artwork in 96 of the 128 pixels and a circular one at
+ * about 112px across; edge to edge, the icon looked larger than every other
+ * one in the store and on chrome://extensions. The toolbar sizes stay
+ * full-bleed, where every pixel counts.
+ */
+const PADDED_128 = 112 / 128;
+
 for (const size of [16, 32, 48, 128]) {
   const file = join(outDir, `${size}.png`);
-  writeFileSync(file, encodePng(size, draw(size)));
+  writeFileSync(file, encodePng(size, draw(size, size === 128 ? PADDED_128 : 0.94)));
   console.log(`wrote ${file}`);
 }
+
+// The Web Store's own "Store icon" field takes the same padded artwork.
+const storeDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'store');
+mkdirSync(storeDir, { recursive: true });
+writeFileSync(join(storeDir, 'store-icon-128.png'), encodePng(128, draw(128, PADDED_128)));
+console.log(`wrote ${join(storeDir, 'store-icon-128.png')}`);

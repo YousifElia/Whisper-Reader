@@ -21,6 +21,7 @@ const noopCallbacks = (): PanelCallbacks => ({
   onWordHighlight: vi.fn(),
   onPreset: vi.fn(),
   onTheme: vi.fn(),
+  onHighlightStyle: vi.fn(),
   onGeometry: vi.fn(),
   onClose: vi.fn(),
 });
@@ -134,6 +135,78 @@ describe('compact height', () => {
     const panel = new ReaderPanel(document, noopCallbacks());
     expect(panel.currentGeometry.mode).toBe('compact');
     expect(COMPACT_HEIGHT).toBeGreaterThan(0);
+    panel.destroy();
+  });
+});
+
+describe('highlight style', () => {
+  it('starts on the soft style and follows the stored choice', () => {
+    setViewport(1280, 720);
+    const panel = new ReaderPanel(document, noopCallbacks());
+    expect(panel.currentHighlightStyle).toBe('soft');
+    panel.setHighlightStyle('underline');
+    expect(panel.currentHighlightStyle).toBe('underline');
+    panel.destroy();
+  });
+});
+
+describe('online voices', () => {
+  const make = (name: string, localService: boolean) => ({
+    id: name,
+    name,
+    lang: 'en-US',
+    engineId: 'webspeech' as const,
+    localService,
+    calmScore: 84,
+    wordTimings: 'unknown' as const,
+  });
+  const zira = make('Microsoft Zira', true);
+  const google = make('Google US English', false);
+
+  const open = (selected: string | null) => {
+    const attach = vi.spyOn(Element.prototype, 'attachShadow');
+    const panel = new ReaderPanel(document, noopCallbacks());
+    const root = attach.mock.results[0]!.value as ShadowRoot;
+    attach.mockRestore();
+    panel.setVoices([google, zira], selected);
+    panel.setState(state({ voiceId: selected }));
+    return { panel, root, select: root.querySelector<HTMLSelectElement>('#calm-voice')! };
+  };
+
+  it('are labelled in the list, and explained only when in use', () => {
+    const { panel, root, select } = open(zira.id);
+    expect([...select.options].map((o) => o.textContent)).toEqual([
+      'Google US English (online)',
+      'Microsoft Zira',
+    ]);
+    expect(root.textContent).not.toContain('sends the text to Google');
+
+    panel.setState(state({ voiceId: google.id }));
+    expect(root.textContent).toContain('sends the text to Google');
+    panel.destroy();
+  });
+
+  it('do not look chosen when nothing is', () => {
+    const { panel, select } = open(null);
+    expect(select.selectedOptions[0]!.textContent).toBe('Choose a voice');
+    panel.destroy();
+  });
+});
+
+describe('errors', () => {
+  it('say what to do even in the compact player, and clear afterwards', () => {
+    const attach = vi.spyOn(Element.prototype, 'attachShadow');
+    const panel = new ReaderPanel(document, noopCallbacks());
+    const root = attach.mock.results[0]!.value as ShadowRoot;
+    attach.mockRestore();
+
+    panel.setState(state({ status: 'error', voiceId: 'zira', error: 'Needs a click.' }));
+    expect(root.textContent).toContain('Press play');
+    expect(root.textContent).toContain('Needs a click.');
+
+    panel.setState(state({ status: 'speaking', voiceId: 'zira' }));
+    expect(root.textContent).not.toContain('Press play');
+    expect(root.textContent).not.toContain('Needs a click.');
     panel.destroy();
   });
 });

@@ -3,6 +3,10 @@ import {
   pageIsDark,
   highlightStyles,
   DEFAULT_THEME,
+  HIGH_CONTRAST_THEME,
+  settingsForStyle,
+  styleFromSettings,
+  themeForStyle,
   SENTENCE_HIGHLIGHT,
   WORD_HIGHLIGHT,
 } from '../lib/highlight/theme';
@@ -69,5 +73,33 @@ describe('highlightStyles', () => {
     );
     expect(underlined).toContain('text-decoration: underline');
     expect(underlined).toContain('background-color: transparent');
+  });
+});
+
+describe('highlight styles', () => {
+  it('round-trips each style through the stored flags', () => {
+    for (const style of ['soft', 'contrast', 'underline'] as const) {
+      expect(styleFromSettings(settingsForStyle(style))).toBe(style);
+    }
+  });
+
+  it('reads settings saved before the control existed', () => {
+    // Older installs stored the two flags directly; both set means underline,
+    // because underline is the one that changes how the word is drawn.
+    expect(styleFromSettings({ highContrast: false, underlineOnly: false })).toBe('soft');
+    expect(styleFromSettings({ highContrast: true, underlineOnly: false })).toBe('contrast');
+    expect(styleFromSettings({ highContrast: true, underlineOnly: true })).toBe('underline');
+  });
+
+  it('draws the word as an underline, not a fill, in underline style', () => {
+    const css = highlightStyles(themeForStyle('underline'), false);
+    expect(css).toContain('text-decoration: underline');
+    expect(css).not.toContain(`background-color: ${DEFAULT_THEME.word}`);
+  });
+
+  it('uses the stronger palette for high contrast', () => {
+    const css = highlightStyles(themeForStyle('contrast'), false);
+    expect(css).toContain(HIGH_CONTRAST_THEME.word);
+    expect(css).not.toContain(DEFAULT_THEME.word);
   });
 });

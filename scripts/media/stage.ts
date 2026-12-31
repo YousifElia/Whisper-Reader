@@ -19,7 +19,11 @@ import {
 } from '../../lib/extract/collector';
 import { segmentWords } from '../../lib/extract/segment';
 import { createHighlighter } from '../../lib/highlight/renderer';
-import { DEFAULT_THEME } from '../../lib/highlight/theme';
+import {
+  DEFAULT_THEME,
+  themeForStyle,
+  type HighlightStyle,
+} from '../../lib/highlight/theme';
 import { webSpeechEngine } from '../../lib/engines/webspeech';
 import type { Voice } from '../../lib/engines/types';
 import type { PlayerState } from '../../lib/player/controller';
@@ -97,6 +101,7 @@ async function init(options: StageOptions = {}): Promise<number> {
       onWordHighlight: noop,
       onPreset: noop,
       onTheme: noop,
+      onHighlightStyle: noop,
       onGeometry: noop,
       onClose: noop,
     },
@@ -221,6 +226,12 @@ function setPageDark(dark: boolean): void {
   highlighter.setTheme(DEFAULT_THEME);
 }
 
+/** One of the player's highlight styles, on the page and in the panel. */
+function setHighlightStyle(style: HighlightStyle): void {
+  highlighter.setTheme(themeForStyle(style));
+  panel?.setHighlightStyle(style);
+}
+
 function setPreset(id: PresetId): void {
   panel?.setPreset(id);
   const preset = findPreset(id);
@@ -276,6 +287,7 @@ const stage = {
   setTheme,
   setPageDark,
   setPreset,
+  setHighlightStyle,
   toggleMode,
   selectSentences,
   wordRect,

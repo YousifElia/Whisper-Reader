@@ -16,6 +16,7 @@
 import type { PlayerState, SkipUnit } from '../../lib/player/controller';
 import type { Voice } from '../../lib/engines/types';
 import { UI_MARKER } from '../../lib/extract/collector';
+import type { HighlightStyle } from '../../lib/highlight/theme';
 import { PRESETS, type PresetId } from '../../lib/player/presets';
 import {
   formatRate,
@@ -23,6 +24,7 @@ import {
   ladderIndex,
 } from '../../lib/player/rate';
 import { voiceAdvice } from '../../lib/engines/voice-advice';
+import { onlineNotice } from '../../lib/engines/voice-choice';
 import { PANEL_STYLES, type ThemeChoice } from './styles';
 import {
   COMPACT_HEIGHT,
@@ -55,6 +57,7 @@ export interface PanelCallbacks {
   onRate(rate: number): void;
   onVoice(voiceId: string): void;
   onWordHighlight(on: boolean): void;
+  onHighlightStyle(style: HighlightStyle): void;
   onPreset(id: PresetId): void;
   onTheme(choice: ThemeChoice): void;
   onGeometry(geometry: PanelGeometry): void;
@@ -153,12 +156,15 @@ export class ReaderPanel {
   private ladder: readonly number[] = ladderFor(false);
   private wordToggle: HTMLInputElement | null = null;
   private timingNote: HTMLElement | null = null;
+  private onlineNote: HTMLElement | null = null;
   private presetSelect: HTMLSelectElement | null = null;
   private presetNote: HTMLElement | null = null;
   private adviceBox: HTMLElement | null = null;
   private emptyNote: HTMLElement | null = null;
   private rateCommitTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly themeButtons = new Map<ThemeChoice, HTMLButtonElement>();
+  private readonly styleButtons = new Map<HighlightStyle, HTMLButtonElement>();
+  private highlightStyle: HighlightStyle = 'soft';
   private theme: ThemeChoice = 'system';
   /**
    * Has the user actually placed this panel?
@@ -340,6 +346,8 @@ export class ReaderPanel {
     });
     this.timingNote = doc.createElement('p');
     this.timingNote.className = 'note';
+    this.onlineNote = doc.createElement('p');
+    this.onlineNote.className = 'note';
 
     // Shown only when every available voice scores poorly. Both Windows and
     // macOS ship far better neural voices for free; they are simply not
@@ -348,7 +356,7 @@ export class ReaderPanel {
     this.adviceBox.className = 'advice';
     this.adviceBox.style.display = 'none';
 
-    voiceField.append(voiceLabel, this.voiceSelect, this.timingNote, this.adviceBox);
+    voiceField.append(voiceLabel, this.voiceSelect, this.onlineNote, this.timingNote, this.adviceBox);
 
     const presetField = doc.createElement('div');
     presetField.className = 'field';
@@ -465,14 +473,45 @@ export class ReaderPanel {
     }
     themeField.append(themeLabel, segmented);
 
+    // How the highlight looks on the page. The styles shipped long before
+    // there was a control for them; without one, nobody could reach them.
+    const styleField = doc.createElement('div');
+    styleField.className = 'field';
+    const styleLabel = doc.createElement('label');
+    styleLabel.textContent = 'Highlight style';
+    const styleGroup = doc.createElement('div');
+    styleGroup.className = 'segmented';
+    styleGroup.setAttribute('role', 'group');
+    styleGroup.setAttribute('aria-label', 'Highlight style');
+    const STYLES: ReadonlyArray<[HighlightStyle, string]> = [
+      ['soft', 'Soft'],
+      ['contrast', 'High contrast'],
+      ['underline', 'Underline'],
+    ];
+    for (const [style, label] of STYLES) {
+      const b = doc.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      b.setAttribute('aria-pressed', 'false');
+      b.addEventListener('click', () => {
+        this.setHighlightStyle(style);
+        this.callbacks.onHighlightStyle(style);
+      });
+      this.styleButtons.set(style, b);
+      styleGroup.appendChild(b);
+    }
+    styleField.append(styleLabel, styleGroup);
+
     this.body.append(
       this.emptyNote,
       voiceField,
       presetField,
       rateField,
       wordField,
+      styleField,
       themeField,
     );
+    this.setHighlightStyle('soft');
     this.setTheme('system');
     // setPreset, not describePreset: a <select> defaults to its first option
     // (Bedtime), so describing 'calm' alone left the control and its caption
@@ -668,6 +707,15 @@ export class ReaderPanel {
     if (!this.voiceSelect) return;
 
     this.voiceSelect.replaceChildren();
+    if (selectedId === null && voices.length > 0) {
+      // Nothing is chosen, so do not let the first voice look as if it were:
+      // picking the one already on show would not register as a change.
+      const none = this.doc.createElement('option');
+      none.textContent = 'Choose a voice';
+      none.disabled = true;
+      none.selected = true;
+      this.voiceSelect.appendChild(none);
+    }
     const byLang = new Map<string, Voice[]>();
     for (const voice of voices) {
       const key = voice.lang.split('-')[0] ?? voice.lang;
@@ -685,7 +733,8 @@ export class ReaderPanel {
         // Flag the trade-off at the point of choice rather than letting the
         // user wonder why word highlighting stopped working.
         const noWords = voice.wordTimings === 'none' ? ' - no word timing' : '';
-        option.textContent = `${voice.name}${noWords}`;
+        const online = voice.localService ? '' : ' (online)';
+        option.textContent = `${voice.name}${online}${noWords}`;
         option.selected = voice.id === selectedId;
         group.appendChild(option);
       }
@@ -736,6 +785,17 @@ export class ReaderPanel {
     }
   }
 
+  setHighlightStyle(style: HighlightStyle): void {
+    this.highlightStyle = style;
+    for (const [id, button] of this.styleButtons) {
+      button.setAttribute('aria-pressed', String(id === style));
+    }
+  }
+
+  get currentHighlightStyle(): HighlightStyle {
+    return this.highlightStyle;
+  }
+
   get currentTheme(): ThemeChoice {
     return this.theme;
   }
@@ -764,10 +824,17 @@ export class ReaderPanel {
       this.playButton.setAttribute('aria-label', this.playButton.title);
     }
 
-    this.remainingLabel.textContent = formatRemaining(state.remainingMs);
-    this.remainingLabel.title = state.remainingMs
-      ? 'Estimated time left at the current speed'
-      : '';
+    if (state.status === 'error') {
+      // The full explanation is under the voice list, which the compact
+      // player hides, so say the useful part here as well.
+      this.remainingLabel.textContent = state.voiceId ? 'Press play' : 'No voice';
+      this.remainingLabel.title = state.error ?? '';
+    } else {
+      this.remainingLabel.textContent = formatRemaining(state.remainingMs);
+      this.remainingLabel.title = state.remainingMs
+        ? 'Estimated time left at the current speed'
+        : '';
+    }
 
     this.progressFill.style.width = `${Math.round(state.progress * 100)}%`;
     this.rateLabel.textContent = `${state.effectiveRate.toFixed(1)}x`;
@@ -777,8 +844,17 @@ export class ReaderPanel {
       this.applyLadderToSlider(state.rate);
     }
 
+    if (this.onlineNote) {
+      const voice = this.voices.find((v) => v.id === state.voiceId);
+      const notice = voice ? onlineNotice(voice) : null;
+      this.onlineNote.textContent = notice ? notice + '.' : '';
+    }
+
     if (this.timingNote) {
-      if (state.wordTimings === 'none') {
+      if (state.status === 'error') {
+        this.timingNote.className = 'note warn';
+        this.timingNote.textContent = state.error ?? 'Something went wrong. Press play to try again.';
+      } else if (state.wordTimings === 'none') {
         this.timingNote.className = 'note warn';
         this.timingNote.textContent =
           'This voice does not report word positions, so only the sentence is highlighted. Word highlighting is estimated.';

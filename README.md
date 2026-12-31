@@ -20,10 +20,12 @@ https://github.com/user-attachments/assets/dea912a7-beef-4c94-94a7-743ee9d8e8ed
   install.
 - **Keyboard shortcuts for everything**, plus double-click any word to start
   there, or select a passage to read just that.
-- **Light, dark, or follow your system.**
+- **Light, dark, or follow your system**, with soft, high-contrast or
+  underline highlighting.
 - **Picks up where you stopped** on long articles.
-- **Private by design:** no account, no analytics, no network requests at all.
-  It speaks with the voices already on your computer.
+- **Private by design:** no account, no analytics, and no network requests of
+  its own. It starts with a voice already on your computer. Online voices, such
+  as Google's in Chrome, are labelled and only used if you pick one.
 
 ## Screenshots
 
@@ -50,7 +52,8 @@ Open any article, click the icon, and press **Read this page**. The player
 appears on the page itself — drag it by the grip, drag the bottom-right corner
 to resize, and use the arrows icon to switch between compact and full.
 
-`npm run zip` produces `.output/whisper-reader-0.1.0-chrome.zip` for distribution.
+`npm run packages` builds the zip for every store (Chrome, Edge, Opera, Firefox and
+Safari) into `packages/`.
 
 ## Installing it in Firefox
 
@@ -124,7 +127,9 @@ the current selection, from anywhere.
   speeds, so most of that travel does nothing and the rest jumps 26% at a time.
   Whisper Reader measures its own engine, silently, and steps between the speeds
   that are actually there. See **Measured engine behaviour**.
-- **No permissions at install, no account, no network.**
+- **No permissions at install, no account, no network.** Browsers also list
+  online voices, which send the text away to be spoken. Whisper Reader never
+  picks one for you (`lib/engines/voice-choice.ts`).
 
 ### First-run setup
 
@@ -147,6 +152,11 @@ The on-page highlight is deliberately *not* tied to that setting. It has to stay
 legible against the page's own background, which is usually white whatever the
 OS is set to, so it picks its tint from the measured luminance of the page
 itself (`pageIsDark` in `lib/highlight/theme.ts`).
+
+**Highlight style** in the full panel picks how the highlight looks: **Soft**
+(the default amber wash), **High contrast** (a stronger blue, for low vision),
+or **Underline** (no tint at all, a line under the word, for busy pages and
+for readers who find tinted text harder to read).
 
 ## Development
 

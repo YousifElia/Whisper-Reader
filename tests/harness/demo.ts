@@ -51,6 +51,7 @@ async function start(): Promise<Demo> {
     onWordHighlight: (on) => player.updateSettings({ wordHighlight: on }),
     onPreset: (id) => { const p = findPreset(id); if (p) player.updateSettings(p.settings); },
     onTheme: () => {},
+    onHighlightStyle: () => {},
     onGeometry: () => {},
     onClose: () => demo.destroy(),
   });

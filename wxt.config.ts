@@ -15,8 +15,12 @@ export default defineConfig({
   // otherwise makes no requests at all, which is exactly the kind of thing a
   // store reviewer greps for. The popup is three small files; preloading buys
   // nothing here.
-  vite: () => ({
-    build: { modulePreload: false },
+  vite: ({ browser }) => ({
+    build: {
+      modulePreload: false,
+      // Opera's reviewers read the submitted code and reject it if minified.
+      ...(browser === 'opera' ? { minify: false } : {}),
+    },
   }),
 
   // AMO requires the source for any minified/bundled submission, and the
@@ -35,14 +39,21 @@ export default defineConfig({
       'assets/**',
       'scripts/media/**',
       'brag-output*/**',
+      'packages/**',
     ],
   },
 
   manifest: ({ browser }) => ({
-    name: 'Whisper Reader',
+    // The store shows and searches this name. People look for "text to
+    // speech", and the bare product name never matched; one plain descriptor
+    // is within the store's keyword rules. Short name for tight spaces.
+    name: 'Whisper Reader – Text to Speech',
+    short_name: 'Whisper Reader',
+    // The Web Store shows this under the name in search results and on the
+    // listing, so it says what the extension does and what it does not take.
     description:
-      'Reads the page aloud in a calm voice and highlights the words as it goes.',
-    version: '0.1.0',
+      "Free text to speech that reads any web page aloud and highlights each word as it's spoken. Private, with no account needed.",
+    version: '0.2.2',
 
     // activeTab covers our click/hotkey invocation model. <all_urls> is
     // deliberately optional-only: it is requested at runtime for the

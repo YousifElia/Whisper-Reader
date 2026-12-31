@@ -17,6 +17,7 @@ import type {
   Voice,
   WordTimingSupport,
 } from './types';
+import { baseTag } from './voice-choice';
 
 /**
  * Curated calm ranking. Timbre is only half of it -- pacing does at least as
@@ -53,39 +54,60 @@ function scoreVoice(name: string): number {
   return -1;
 }
 
+/** How long to wait for an on-device voice before using whatever there is. */
+const VOICE_WAIT_MS = 1500;
+
 let voicePromise: Promise<SpeechSynthesisVoice[]> | null = null;
 
 /**
  * getVoices() is empty on first call in most browsers and fills in
  * asynchronously. Firefox sometimes never fires voiceschanged at all, so the
  * timeout is load-bearing rather than defensive.
+ *
+ * The first list is not always the whole one. On a cold start Chrome can
+ * report its online voices alone and add the computer's own a moment later.
+ * Settling for that early list would drop a saved on-device voice and read
+ * with an online one instead, so wait until an on-device voice has appeared.
  */
 function loadNativeVoices(): Promise<SpeechSynthesisVoice[]> {
   if (voicePromise) return voicePromise;
 
   voicePromise = new Promise((resolve) => {
     const synth = window.speechSynthesis;
-    const immediate = synth.getVoices();
-    if (immediate.length > 0) {
-      resolve(immediate);
+    const complete = () => synth.getVoices().some((v) => v.localService);
+    if (complete()) {
+      resolve(synth.getVoices());
       return;
     }
 
     const settle = () => {
       clearTimeout(timer);
-      synth.removeEventListener('voiceschanged', settle);
+      synth.removeEventListener('voiceschanged', check);
       resolve(synth.getVoices());
     };
-    const timer = setTimeout(settle, 1500);
-    synth.addEventListener('voiceschanged', settle);
+    const check = () => {
+      if (complete()) settle();
+    };
+    const timer = setTimeout(settle, VOICE_WAIT_MS);
+    synth.addEventListener('voiceschanged', check);
   });
 
   return voicePromise;
 }
 
-/** Voice list changes when the user installs system voices mid-session. */
-export function invalidateVoiceCache(): void {
-  voicePromise = null;
+/**
+ * Run `callback` whenever the browser's voice list changes: voices that loaded
+ * after the wait above gave up, or ones the user has just installed. The next
+ * listVoices() reads the new list. Returns a function that stops listening.
+ */
+export function onVoicesChanged(callback: () => void): () => void {
+  const synth = window.speechSynthesis;
+  const listener = () => {
+    voicePromise = null;
+    callback();
+  };
+  synth?.addEventListener('voiceschanged', listener);
+  return () => synth?.removeEventListener('voiceschanged', listener);
 }
 
 function toVoice(native: SpeechSynthesisVoice): Voice {
@@ -108,7 +130,7 @@ function classifyError(event: SpeechSynthesisErrorEvent): SpeakError {
     case 'not-allowed':
       return {
         kind: 'unsupported',
-        message: 'Speech was blocked by the browser.',
+        message: 'Your browser needs one click on this page before it can speak. Press play in this player.',
         retryable: false,
       };
     case 'language-unavailable':
@@ -182,6 +204,15 @@ class WebSpeechHandle implements SpeakHandle {
       if (error.kind === 'interrupted') return;
       callbacks.onError?.(error);
     };
+  }
+
+  /** End an utterance that was never handed to the browser. Reported a moment
+   *  later, as real engine errors are, so callers have the handle first. */
+  refuse(error: SpeakError): void {
+    this.finished = true;
+    queueMicrotask(() => {
+      if (!this.cancelled) this.callbacks.onError?.(error);
+    });
   }
 
   private cleanup(): void {
@@ -272,13 +303,26 @@ export class WebSpeechEngine implements TTSEngine {
     const synth = window.speechSynthesis;
     const utterance = new SpeechSynthesisUtterance(request.text);
 
-    if (request.voice) {
-      const native = synth
-        .getVoices()
-        .find((v) => v.voiceURI === request.voice!.id);
-      if (native) utterance.voice = native;
+    // Always name the voice. Left to choose for itself the browser may use an
+    // online one, which sends the text away without anyone having agreed to it.
+    const available = synth.getVoices();
+    const lang = request.voice?.lang ?? request.lang;
+    const own = available.filter((v) => v.localService);
+    const native =
+      available.find((v) => v.voiceURI === request.voice?.id) ??
+      own.find((v) => baseTag(v.lang) === baseTag(lang)) ??
+      own[0];
+    if (!native) {
+      const refused = new WebSpeechHandle(utterance, callbacks);
+      refused.refuse({
+        kind: 'no-voice',
+        message: 'This computer has no voice of its own. Choose an online voice to start.',
+        retryable: false,
+      });
+      return refused;
     }
-    utterance.lang = request.voice?.lang ?? request.lang;
+    utterance.voice = native;
+    utterance.lang = native.lang;
     utterance.rate = clamp(request.rate, 0.1, 10);
     utterance.pitch = clamp(request.pitch, 0, 2);
     utterance.volume = clamp(request.volume, 0, 1);

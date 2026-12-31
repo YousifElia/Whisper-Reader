@@ -609,3 +609,44 @@ describe('pausing in the gap between sentences', () => {
     expect(player.getState().sentenceIndex).toBe(4);
   });
 });
+
+describe('waiting for a voice', () => {
+  const zira = {
+    id: 'zira',
+    name: 'Zira',
+    lang: 'en-US',
+    engineId: 'webspeech' as const,
+    localService: true,
+    calmScore: 38,
+    wordTimings: 'native' as const,
+  };
+
+  it('says nothing until there is a voice, then starts with it', () => {
+    player.awaitVoice();
+    player.play();
+    expect(engine.handles).toHaveLength(0);
+    expect(player.getState().status).toBe('speaking');
+
+    player.setVoice(zira);
+    expect(engine.spokenText).toEqual(['Alpha one.']);
+    expect(engine.last.request.voice).toBe(zira);
+  });
+
+  it('keeps the word the user asked to start from', () => {
+    player.awaitVoice();
+    player.playFrom(1, 1);
+    player.setVoice(zira);
+    expect(engine.spokenText).toEqual(['two.']);
+  });
+
+  it('does not start or skip ahead if paused while waiting', () => {
+    player.awaitVoice();
+    player.play();
+    player.pause();
+    player.setVoice(zira);
+    expect(engine.handles).toHaveLength(0);
+
+    player.toggle();
+    expect(engine.spokenText).toEqual(['Alpha one.']);
+  });
+});

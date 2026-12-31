@@ -1,0 +1,21 @@
+Whisper Reader is free text-to-speech for your browser: it reads any web page aloud in a calm voice and highlights each word as it's spoken, so your eyes and ears stay in the same place.
+
+Open an article, a long email, documentation or a blog post and press play. Whisper Reader finds the main text, reads it one sentence at a time, and scrolls gently to keep the current sentence in view.
+
+WHAT YOU GET
+• Word-by-word highlighting that follows the voice, without changing the page
+• Seven real speeds: every step on the speed control is one you can hear
+• Pick your accent and voice by hearing them, in a quick three-question setup
+• Pacing presets: Bedtime, Calm, Focus and Brisk
+• Select any passage to hear just that, or double-click a word to start there
+• Picks up where you left off on long articles
+• Light, dark or system player, with soft, high-contrast or underline highlighting
+• Keyboard shortcuts: Alt+Shift+P to play or pause, Alt+Shift+S to read a selection, hold F to skim at 2×
+
+PRIVATE BY DESIGN
+• No account, no sign-up and no ads
+• No analytics and no network requests of its own: by default, nothing you read leaves your device
+• It only touches a page when you click its toolbar button, press a shortcut or use the right-click menu
+• It starts with a voice already on your computer, which works offline. Google's online voices are there too, clearly marked: if you pick one, Chrome sends the text to Google to be read
+
+Free and open source: https://github.com/YousifElia/Whisper-Reader

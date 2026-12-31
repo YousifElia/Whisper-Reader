@@ -223,8 +223,12 @@
         padding: 10px 20px;
         cursor: pointer;
       }
-      button.primary:hover {
+      button.primary:hover:enabled {
         background: var(--accent-hover);
+      }
+      button.primary:disabled {
+        opacity: 0.45;
+        cursor: default;
       }
       button.quiet {
         font: inherit;
